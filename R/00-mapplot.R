@@ -55,8 +55,7 @@ p1 <- map_plot <- ggplot(map) +
     geom_point(data = df, aes(lon, lat), color = "tomato3", size = 1) +
     geom_label_repel(data = dflab, aes(x, y, label = label), fill = "white", color = "tomato3", size = 3, 
                      nudge_y = 5, nudge_x = 5) +
-    theme_sleek(base_size = 9) + 
-    theme(axis.text.x = element_text(angle = 90)) +
+    theme_sleek(base_size = 9) +
     coord_sf(expand = 0) + 
     labs(y = "Latitude", x = "Longitude") +
     annotate("text", label = "LITHUANIA", y = 55.3, x = 23.88, color = "white", size = 2.3) +
