@@ -28,17 +28,17 @@ knitr::opts_chunk$set(
 #| message: false
 #| warning: false
 
-pkgs <- c(
-  "here", "tidyverse", "RColorBrewer", "viridis", "brms", "patchwork", "tidylog",
-  "tidybayes", "lubridate", "tictoc", "modelr"
-)
-
-# minpack.lm needed if using nlsLM()
-if (length(setdiff(pkgs, rownames(installed.packages()))) > 0) {
-  install.packages(setdiff(pkgs, rownames(installed.packages())), dependencies = T)
-}
-
-invisible(lapply(pkgs, library, character.only = T))
+library(here)
+library(tidyverse)
+library(RColorBrewer)
+library(viridis)
+library(brms)
+library(patchwork)
+library(tidylog)
+library(tidybayes)
+library(lubridate)
+library(tictoc)
+library(modelr)
 
 # Not on CRAN !
 # devtools::install_github("seananderson/ggsidekick")
@@ -561,7 +561,7 @@ annual_trends <- dd |>
   mutate(year = as.numeric(as.character(year_f)))
 
 ggplot(annual_trends, aes(year, mean_lst)) +
-  geom_vline(xintercept = 1981, linetype = 2, alpha = 0.5) +
+  geom_vline(xintercept = 1983.9, linetype = 2, alpha = 0.5) + # Unit 1 started December 1983
   geom_vline(xintercept = 2009, linetype = 2, alpha = 0.5) +
   geom_ribbon(
     data = \(d) d |> filter(.width == 0.8),
@@ -577,7 +577,7 @@ ggplot(annual_trends, aes(year, mean_lst)) +
   scale_y_continuous(breaks = seq(5, 40, by = 1)) +
   labs(x = "Year", y = expression("Mean lake surface temperature (°C) (May 1"^"st" * "–Oct 15"^"th" * ")")) +
   coord_cartesian(expand = 0) +
-  annotate("text", x = 1979.5, y = 23, label = "Pre\nwarming\n(a)", size = 2.5) +
+  annotate("text", x = 1981, y = 23, label = "Pre\nwarming\n(a)", size = 2.5) +
   annotate("text", x = 1991, y = 23, label = "During operation of power plant (b)", size = 2.5) +
   annotate("text", x = 2016, y = 23, label = "Post operation of power plant (c)", size = 2.5) +
   annotate(
@@ -596,7 +596,7 @@ ggplot(annual_trends, aes(year, mean_lst)) +
   ) +
   annotate(
     "text",
-    x = 1984.5, y = 13.6,
+    x = 1986, y = 13.6,
     label = "1 reactor",
     size = 2.5,
     fontface = "italic"

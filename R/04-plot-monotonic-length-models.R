@@ -36,6 +36,24 @@ prior_post_all <- read_csv(paste0(home, "/output/prior_post_all_mono.csv"))
 ppc_all <- read_csv(paste0(home, "/output/ppc_all_mono.csv"))
 preds_all <- read_csv(paste0(home, "/output/preds_all_mono.csv"))
 
+# Assign life stages to the predictions from the species' maturation ages and old-adult break age (defined in 02-prep-size-data.qmd and saved with the data). Life stage is not in the models, so changing its definition only requires rerunning 02 and this script, not refitting
+stage_ages <- df6 |>
+  distinct(species, mat_min, mat_max, break_age) |>
+  mutate(species = as.character(species))
+
+preds_all <- preds_all |>
+  dplyr::select(-life_stage) |>
+  left_join(stage_ages, by = "species") |>
+  mutate(
+    life_stage = case_when(
+      age_int < mat_min ~ "Juvenile",
+      age_int <= mat_max ~ "Maturation age",
+      age_int > break_age ~ "Old adult",
+      TRUE ~ "Adult"
+    )
+  ) |>
+  dplyr::select(-mat_min, -mat_max, -break_age)
+
 # Plot posterior predictive checks
 ggplot(ppc_all) +
   geom_density(
@@ -94,7 +112,8 @@ for (i in unique(prior_post_all$par_group)) {
 
   dd |>
     left_join(limits, by = "parameter") |>
-    filter(value > 0.2 * lower, value < upper * 5) |>
+    # trim the (wide) prior to the range of the posterior; works for both positive and negative parameters
+    filter(value > lower - 0.5 * (upper - lower), value < upper + 0.5 * (upper - lower)) |>
     ggplot(aes(value)) +
     geom_density(
       data = \(d) d |> filter(type == "posterior"),
@@ -258,8 +277,15 @@ delta_age_summary <- delta_draws |>
 delta_age_summary <- delta_age_summary |>
   mutate(species = factor(species, levels = species_order))
 
+# Maturation age (midpoint of the maturation range, as in the old-adult definition in 02) per species, shown as a dashed vertical line
+mat_lines <- stage_ages |>
+  mutate(mat_age = (mat_min + mat_max) / 2) |>
+  filter(species %in% delta_age_summary$species) |>
+  mutate(species = factor(species, levels = species_order))
+
 ggplot(delta_age_summary, aes(age_int, delta_pct, color = species, fill = species)) +
   facet_wrap(~species, ncol = 3, scales = "free") +
+  geom_vline(data = mat_lines, aes(xintercept = mat_age), linetype = 2, alpha = 0.5, linewidth = 0.3, color = "grey30") +
   geom_ribbon(aes(ymin = .lower, ymax = .upper),
     alpha = 0.3, color = NA
   ) +
@@ -322,6 +348,14 @@ life_stage_delta <- delta_draws |>
   mutate(life_stage = factor(life_stage,
                              levels = c("Juvenile", "Maturation age", "Adult", "Old adult")))
 
+# Median and 95% CI of the percent change in length after +2°C per life stage (the numbers in Fig. 6A), saved so they can be quoted in the text without reading them off the figure
+life_stage_delta |>
+  group_by(life_stage) |>
+  median_qi(mean_delta_pct, .width = 0.95) |>
+  dplyr::select(life_stage, median = mean_delta_pct, lower = .lower, upper = .upper) |>
+  mutate(across(c(median, lower, upper), ~ round(.x, 2))) |>
+  write_csv(paste0(home, "/output/life_stage_delta_summary.csv"))
+
 p2 <- ggplot(life_stage_delta, 
              aes(mean_delta_pct, life_stage)) +
   geom_vline(xintercept = 0, linetype = 2, alpha = 0.5, linewidth = 0.3) +
@@ -344,3 +378,22 @@ p2
   plot_annotation(tag_levels = "A")
 
 ggsave(paste0(home, "/figures/life_stage_sp_diff.png"), width = 18, height = 10, units = "cm")
+
+
+# Data sources: number of records per year and species in the analysed data, by data source
+df6 |>
+  filter(species != "Smelt") |>
+  droplevels() |>
+  mutate(data_source = recode(data_source,
+    aged_by_audrius = "Aged by A. Steponėnas",
+    digital_archive = "Digital archive",
+    journal = "Journal"
+  )) |>
+  ggplot(aes(year, fill = data_source)) +
+  geom_bar(width = 1) +
+  facet_wrap(~species, ncol = 3, scales = "free_y") +
+  scale_fill_brewer(palette = "Set2") +
+  labs(x = "Year", y = "Number of records", fill = "Data source") +
+  theme(legend.position = "inside", legend.position.inside = c(0.67, 0.12))
+
+ggsave(paste0(home, "/figures/supp/data_sources.png"), width = 17, height = 17, units = "cm")

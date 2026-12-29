@@ -26,14 +26,16 @@ knitr::opts_chunk$set(
 ```{r}
 #| warning: false
 #| message: false
-pkgs <- c("here", "tidyverse", "RColorBrewer", "viridis", "mgcv", "sdmTMB", "patchwork", "tidylog", "gratia", "readxl")
-
-# minpack.lm needed if using nlsLM()
-if (length(setdiff(pkgs, rownames(installed.packages()))) > 0) {
-  install.packages(setdiff(pkgs, rownames(installed.packages())), dependencies = T)
-}
-
-invisible(lapply(pkgs, library, character.only = T))
+library(here)
+library(tidyverse)
+library(RColorBrewer)
+library(viridis)
+library(mgcv)
+library(sdmTMB)
+library(patchwork)
+library(tidylog)
+library(gratia)
+library(readxl)
 
 # Continuous colors
 options(ggplot2.continuous.colour = "viridis")
@@ -118,7 +120,7 @@ df <- df |>
       "Bleak" = "Alburnus alburnus",
       "Silver bream" = "Blicca bjoerkna",
       "Ruffe" = "Gymnocephalus cernua",
-      "Rudde" = "Sardinius erythrophthalmus",
+      "Rudd" = "Sardinius erythrophthalmus",
       "Tench" = "Tinca tinca",
       "Smelt" = "Osmerus eperlanus",
       "Perch" = "Perca fluviatilis",
@@ -406,10 +408,10 @@ ggplot(df5, aes(age, l, color = keep)) +
 
 df5 <- df5 |>
   mutate(
+    # Three data sources: (1) aged by Audrius Steponėnas, i.e. all data since 2005 and the old scale books he re-aged, (2) digitised archives (old computer hard drives), (3) journals, including records with a journal code (D1, AD22 etc.) and records with a missing source, where the journal name was not written
     data_source2 = case_when(
-      data_source == "žvynų knygutės" ~ "scales",
-      data_source == "missing_data_source" ~ "missing_data_source",
-      data_source %in% c("seni kompų hardai", "senų kompų hardai") ~ "digitised_old_data",
+      data_source == "žvynų knygutės" | year >= 2005 ~ "aged_by_audrius",
+      data_source %in% c("seni kompų hardai", "senų kompų hardai") ~ "digital_archive",
       TRUE ~ "journal"
     )
   )
@@ -422,12 +424,12 @@ ggplot(df5, aes(year, fill = data_source2)) +
 df5 <- df5 |>
   drop_na(age) |>
   drop_na(lifetime_avg_temp) |>
-  drop_na(month) |>
   drop_na(l) |>
   dplyr::select(-data_source) |>
   rename(data_source = data_source2) |>
   mutate(
-    f_month = as.factor(month),
+    # Month is missing for 19% of the records (mostly the digital archive in 1996-97). Instead of dropping them, missing month is its own level in the month random effect
+    f_month = as.factor(replace_na(as.character(month), "unknown")),
     f_age = as.factor(age),
     f_data_source = as.factor(data_source)
   )
@@ -441,40 +443,46 @@ df5 <- df5 |>
 # Silverbream – 3-4 years
 # Ruffe – 2 years
 # Smelt – 2 years
-# Rudde (Scardinius) – 3-4 years
+# Rudd (Scardinius) – 3-4 years
 # Tench (Tinca) – 3-5 years
 
 # Plot age distributions to figure out which constitutes "old" fish
 
 # Add maturation age by species
+# Age range at maturation by species (from the list above). Younger fish are juveniles, older are adults. Adults older than halfway between the maturation age (midpoint of the range) and the species' maximum age in the data are old adults. The same table and break age are used to assign life stages to the prediction grid in 03-fit-monotonic-length-models.qmd, so they are saved with the data
+stage_ages <- tribble(
+  ~species,       ~mat_min, ~mat_max,
+  "Vendace",      2,        3,
+  "Bream",        5,        7,
+  "Perch",        2,        3,
+  "Roach",        3,        5,
+  "Pike",         3,        3,
+  "Bleak",        2,        3,
+  "Silver bream", 3,        4,
+  "Ruffe",        2,        2,
+  "Smelt",        2,        2,
+  "Rudd",         3,        4,
+  "Tench",        3,        5
+)
+
 df5 <- df5 |>
   mutate(
-    life_stage = "Adult",
-    life_stage = ifelse(species == "Vendace" & age %in% c(2, 3), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Vendace" & age < 2, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Bream" & age %in% c(5, 6, 7), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Bream" & age < 5, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Perch" & age %in% c(2, 3), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Perch" & age < 2, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Roach" & age %in% c(3, 4, 5), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Roach" & age < 3, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Pike" & age %in% c(3), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Pike" & age < 3, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Bleak" & age %in% c(2, 3), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Bleak" & age < 2, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Silver bream" & age %in% c(3, 4), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Silver bream" & age < 3, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Ruffe" & age %in% c(2), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Ruffe" & age < 2, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Smelt" & age %in% c(2), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Smelt" & age < 2, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Rudde" & age %in% c(3, 4), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Rudde" & age < 3, "Juvenile", life_stage),
-    life_stage = ifelse(species == "Tench" & age %in% c(3, 4, 5), "Maturation age", life_stage),
-    life_stage = ifelse(species == "Tench" & age < 3, "Juvenile", life_stage)
+    mat_min = stage_ages$mat_min[match(species, stage_ages$species)],
+    mat_max = stage_ages$mat_max[match(species, stage_ages$species)]
   ) |>
-  mutate(break_age = max(age) / 2) |>
-  mutate(life_stage = ifelse(age > break_age & life_stage == "Adult", "Old adult", life_stage))
+  group_by(species) |>
+  # Old adults are older than halfway between the maturation age (midpoint of the maturation range) and the maximum age in the data
+  # Max age only among the records that are kept (keep == "Y"), so that the 4 SD outliers removed below don't set it
+  mutate(break_age = ((mat_min + mat_max) / 2 + max(age[keep == "Y"])) / 2) |>
+  ungroup() |>
+  mutate(
+    life_stage = case_when(
+      age < mat_min ~ "Juvenile",
+      age <= mat_max ~ "Maturation age",
+      age > break_age ~ "Old adult",
+      TRUE ~ "Adult"
+    )
+  )
 
 ggplot(df5, aes(age, fill = life_stage)) +
   geom_histogram() +
@@ -512,7 +520,8 @@ df6 <- df5 |>
   filter(keep == "Y") |> 
   dplyr::select(
     year, species, l, age, f_age, f_month, stage, cohort, lst,
-    lifetime_avg_temp, birth_temp, data_source, f_data_source, life_stage
+    lifetime_avg_temp, birth_temp, data_source, f_data_source, life_stage,
+    mat_min, mat_max, break_age
   )
 
 save(df6, file = paste0(home, "/data/druksiai2.RData"))

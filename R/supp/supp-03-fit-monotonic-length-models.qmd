@@ -27,17 +27,17 @@ knitr::opts_chunk$set(
 #| message: false
 #| warning: false
 
-pkgs <- c(
-  "here", "tidyverse", "RColorBrewer", "viridis", "patchwork",
-  "tidylog", "modelr", "sdmTMBextra", "brms", "tidybayes", "tictoc"
-)
-
-# minpack.lm needed if using nlsLM()
-if (length(setdiff(pkgs, rownames(installed.packages()))) > 0) {
-  install.packages(setdiff(pkgs, rownames(installed.packages())), dependencies = T)
-}
-
-invisible(lapply(pkgs, library, character.only = T))
+library(here)
+library(tidyverse)
+library(RColorBrewer)
+library(viridis)
+library(patchwork)
+library(tidylog)
+library(modelr)
+library(sdmTMBextra)
+library(brms)
+library(tidybayes)
+library(tictoc)
 
 # Not on CRAN !
 # devtools::install_github("seananderson/ggsidekick")
@@ -133,121 +133,31 @@ for (i in unique(d$species)) {
   
   print(i)
 
-  if (i == "Tench") {
-    # only one datasource for Tench so not included in the model
-    # better convergence if no month random effect
+  # Same model for all species: data source as a fixed effect and month (with missing month as its own level, "unknown") as a random effect. Ruffe and silver bream get a higher adapt_delta to avoid divergent transitions
+  form <- l ~ mo(age_int)*birth_temp_sc + f_data_source + (1|f_month)
 
-    form <- l ~ mo(age_int)*birth_temp_sc
+  dp <- default_prior(
+    form,
+    data = dd,
+    family = Gamma(link = "log")
+  )
 
-    dp <- default_prior(
-      form,
-      data = dd,
-      #family = lognormal(link = "identity")
-      family = Gamma(link = "log")
-    )
+  dp$prior[dp$class == "b"] <- "normal(0, 10)"
+  dp <- dp[!(dp$class == "b" & dp$coef == ""), ]
+  print(dp)
 
-    dp$prior[dp$class == "b"] <- "normal(0, 10)"
-    dp <- dp[!(dp$class == "b" & dp$coef == ""), ]
-    print(dp)
-
-    fit <- brm(
-      form,
-      data = dd,
-      #family = lognormal(link = "identity"),
-      family = Gamma(link = "log"),
-      sample_prior = "yes",
-      prior = dp,
-      chains = 4,
-      cores = 4,
-      seed = 99,
-      iter = 6000
-    )
-    
-  } else if (i %in% c("Ruffe", "Silver bream", "Rudde")) {
-    # too few months for Silver bream so not included
-    # also use this for Ruffe, Rudde, and Vendace because of convergence issues
-    form <- l ~ mo(age_int)*birth_temp_sc + f_data_source
-
-    dp <- default_prior(
-      form,
-      data = dd,
-      #family = lognormal(link = "identity")
-      family = Gamma(link = "log")
-    )
-
-    dp$prior[dp$class == "b"] <- "normal(0, 10)"
-    dp <- dp[!(dp$class == "b" & dp$coef == ""), ]
-    print(dp)
-
-    fit <- brm(
-      form,
-      data = dd,
-      #family = lognormal(link = "identity"),
-      family = Gamma(link = "log"),
-      sample_prior = "yes",
-      prior = dp,
-      chains = 4,
-      cores = 4,
-      seed = 99,
-      iter = 6000,
-      control = list(adapt_delta = 0.9)
-      )
-    
-  } else if (i %in% c("Vendace")) {
-    form <- l ~ mo(age_int)*birth_temp_sc
-
-    dp <- default_prior(
-      form,
-      data = dd,
-      #family = lognormal(link = "identity")
-      family = Gamma(link = "log")
-    )
-
-    dp$prior[dp$class == "b"] <- "normal(0, 10)"
-    dp <- dp[!(dp$class == "b" & dp$coef == ""), ]
-    print(dp)
-    
-    fit <- brm(
-      form,
-      data = dd,
-      #family = lognormal(link = "identity"),
-      family = Gamma(link = "log"),
-      sample_prior = "yes",
-      prior = dp,
-      chains = 4,
-      cores = 4,
-      seed = 99,
-      iter = 6000
-      )
-    
-  } else {
-    # for remaining species we use this model
-    form <- l ~ mo(age_int)*birth_temp_sc + f_data_source + (1|f_month)
-
-    dp <- default_prior(
-      form,
-      data = dd,
-      #family = lognormal(link = "identity")
-      family = Gamma(link = "log")
-    )
-
-    dp$prior[dp$class == "b"] <- "normal(0, 10)"
-    dp <- dp[!(dp$class == "b" & dp$coef == ""), ]
-    print(dp)
-    
-    fit <- brm(
-      form,
-      data = dd,
-      #family = lognormal(link = "identity"),
-      family = Gamma(link = "log"),
-      sample_prior = "yes",
-      prior = dp,
-      chains = 4,
-      cores = 4,
-      seed = 99,
-      iter = 6000
-      )
-  }
+  fit <- brm(
+    form,
+    data = dd,
+    family = Gamma(link = "log"),
+    sample_prior = "yes",
+    prior = dp,
+    chains = 4,
+    cores = 4,
+    seed = 99,
+    iter = 6000,
+    control = list(adapt_delta = ifelse(i %in% c("Ruffe", "Silver bream"), 0.95, 0.8))
+  )
 
   print(fit)
   
@@ -331,11 +241,12 @@ for (i in unique(d$species)) {
       birth_temp_sc = (birth_temp - mean(dd$birth_temp)) / sd(dd$birth_temp),
       f_month = 7L,
       f_data_source = "journal",
+      # Life stages from the species' maturation ages and break age (defined in 02-prep-size-data.qmd), not from the ages present in the data
       life_stage = case_when(
-        age_int <= max(filter(dd, life_stage == "Juvenile")$age_int, na.rm = TRUE) ~ "Juvenile",
-        age_int <= max(filter(dd, life_stage == "Maturation age")$age_int, na.rm = TRUE) ~ "Maturation age",
-        age_int <= max(filter(dd, life_stage == "Adult")$age_int, na.rm = TRUE) ~ "Adult",
-        TRUE ~ "Old adult"
+        age_int < unique(dd$mat_min) ~ "Juvenile",
+        age_int <= unique(dd$mat_max) ~ "Maturation age",
+        age_int > unique(dd$break_age) ~ "Old adult",
+        TRUE ~ "Adult"
       )
     )
 
